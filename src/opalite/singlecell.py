@@ -891,7 +891,7 @@ def calculate_geneset_activities(
 
 def filter_significant_genes(
         de_data,
-        lfc_threshold: float = 0.5,
+        lfc_threshold: "float | None" = None,
         p_threshold: float = 0.05,
         top=None
 ) -> pd.DataFrame:
@@ -899,7 +899,8 @@ def filter_significant_genes(
     Filters differential expression results and returns the significant genes
     in a Pandas DataFrame object.
 
-    Filters genes based on a log2-fold change threshold and an adjusted p-value threshold.
+    Filters genes based on an adjusted p-value threshold and, if one is given,
+    a log2-fold change threshold.
     Genes that DESeq2 left without a result, through independent filtering or Cook's
     distance outlier removal, carry NaN values and are dropped before filtering.
 
@@ -913,8 +914,9 @@ def filter_significant_genes(
     ----------
     de_data : pandas.DataFrame
         The differential expression results dataframe (e.g., from DESeq2).
-    lfc_threshold : float, default 0.5
+    lfc_threshold : float, optional
         The minimum absolute log2FoldChange required for significance.
+        If None (default), genes are not filtered on log2FoldChange.
     p_threshold : float, default 0.05
         The maximum adjusted p-value (padj) allowed for significance.
     top : int, optional
@@ -949,7 +951,11 @@ def filter_significant_genes(
         non_zero_min = np.finfo(float).tiny
     df["neg_log10_padj"] = -np.log10(df["padj"].clip(lower=non_zero_min, upper=1))
 
-    thr_msk = (np.abs(df["log2FoldChange"]) >= lfc_threshold) & (df["padj"] <= p_threshold)
+    thr_msk = df["padj"] <= p_threshold
+    criteria = [f"padj <= {p_threshold}"]
+    if lfc_threshold is not None:
+        thr_msk &= np.abs(df["log2FoldChange"]) >= lfc_threshold
+        criteria.insert(0, f"|log2FoldChange| >= {lfc_threshold}")
     signs = df[thr_msk].copy()
 
     # lfc_shrink replaces the effect size but leaves the Wald statistic in place.
@@ -962,7 +968,7 @@ def filter_significant_genes(
         signs = signs.sort_values("abs_lfc", ascending=False)
 
     print(f"{signs.shape[0]} / {df.shape[0]} genes passed the significance thresholds "
-          f"(|log2FoldChange| >= {lfc_threshold}, padj <= {p_threshold}).")
+          f"({', '.join(criteria)}).")
     if top:
         signs = signs.iloc[:top]
     return signs
